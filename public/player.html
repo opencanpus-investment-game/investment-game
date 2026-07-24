@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>投資ゲーム - プレイヤー</title>
+<style>
+  :root { --ink:#1a2332; --sub:#55606c; --line:#dde3ea; --accent:#d97706; --up:#128a5b; --down:#c0392b; }
+  * { box-sizing: border-box; }
+  body { font-family: "Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+         margin:0; padding:16px 14px 40px; color:var(--ink); background:#fbfcfd; }
+  h1 { font-size:1.1rem; margin:0 0 12px; }
+  h2 { font-size:.95rem; margin:22px 0 8px; padding-bottom:4px; border-bottom:2px solid var(--ink); }
+  input, button { font-size:16px; font-family:inherit; }
+  button { background:var(--ink); color:#fff; border:0; border-radius:8px;
+           padding:12px 18px; cursor:pointer; }
+  button:disabled { background:#b9c2cc; cursor:not-allowed; }
+
+  .money { font-size:1.5rem; font-weight:700; }
+  .round { color:var(--sub); font-size:.85rem; }
+
+  .rule { background:#fff7ed; border:1px solid #fed7aa; border-radius:8px;
+          padding:10px 12px; font-size:.85rem; margin:12px 0; line-height:1.5; }
+  .rule b { color:var(--accent); }
+
+  .row { display:flex; align-items:center; gap:8px; padding:8px 10px;
+         border:1px solid var(--line); border-radius:8px; background:#fff; margin-bottom:8px; }
+  .row .nm { flex:1; min-width:0; }
+  .row .nm small { display:block; color:var(--sub); font-size:.7rem; }
+  .row input { width:88px; padding:8px; text-align:right;
+               border:1px solid var(--line); border-radius:6px; }
+  .row.over input { border-color:var(--down); background:#fff5f5; }
+  .row .rt { width:62px; text-align:right; font-size:.85rem; font-weight:700; }
+
+  .sum { display:flex; justify-content:space-between; font-size:.9rem;
+         padding:8px 10px; border-radius:8px; background:#eef1f4; margin-bottom:10px; }
+  .sum.ok { background:#e7f6ef; }
+  .sum.ng { background:#fdecea; }
+
+  ul { list-style:none; padding:0; margin:0; }
+  li { background:#fff; border:1px solid var(--line); border-radius:8px;
+       padding:8px 10px; margin-bottom:6px; font-size:.85rem; }
+  .card-name { font-weight:700; }
+  .card-eff span { display:inline-block; margin-right:8px; font-size:.8rem; }
+  .up { color:var(--up); } .down { color:var(--down); }
+  .msg { display:none; background:#fdecea; border:1px solid #f5b5ae; color:#8b2b20;
+         border-radius:8px; padding:10px; font-size:.85rem; white-space:pre-wrap; margin:10px 0; }
+</style>
+</head>
+<body>
+
+<h1>📈 投資ゲーム</h1>
+
+<div id="joinArea">
+  <div class="row"><input type="text" id="name" placeholder="なまえを入力" style="width:100%;text-align:left"></div>
+  <button onclick="join()">参加する</button>
+</div>
+
+<div id="main" style="display:none">
+  <div class="money" id="moneyDisplay">100.00 万円</div>
+  <div class="round" id="roundDisplay"></div>
+
+  <div class="rule">
+    ⚠️ <b>1つの会社に投資できるのは、資産の半分(50%)まで</b>です。<br>
+    全額を1社に集中することはできません。上限は <b id="capLabel">50.00</b> 万円。
+  </div>
+
+  <h2>資産を配分する</h2>
+  <div id="inputs"></div>
+  <div class="sum" id="sumBar"><span>合計</span><span id="sumText">0.00 / 100.00 万円</span></div>
+  <div class="msg" id="errMsg"></div>
+  <button id="submitBtn" onclick="submitInvestments()" disabled style="width:100%">投資を確定する</button>
+
+  <h2>このラウンドの出来事</h2>
+  <ul id="cardList"><li style="color:#55606c">まだカードは引かれていません</li></ul>
+
+  <h2>みんなの資産</h2>
+  <ul id="playersList"></ul>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/gameConfig.js"></script>
+<script>
+const socket = io();
+const CFG = window.GAME_CONFIG;
+const STOCKS = CFG.STOCKS;
+const MAX_RATIO = CFG.MAX_RATIO;
+
+let myName = "";
+let currentMoney = CFG.START_MONEY;
+let returns = {};
+let submitted = false;
+
+function join() {
+  const n = document.getElementById("name").value.trim();
+  if (!n) { alert("なまえを入力してください"); return; }
+  myName = n;
+  socket.emit("joinAsPlayer", n);
+  document.getElementById("joinArea").style.display = "none";
+  document.getElementById("main").style.display = "block";
+  renderInputs();
+}
+
+function cap() { return Number((currentMoney * MAX_RATIO).toFixed(2)); }
+
+function renderInputs() {
+  const box = document.getElementById("inputs");
+  const keep = {};
+  STOCKS.forEach(s => { const el = document.getElementById("in_" + s.key); if (el) keep[s.key] = el.value; });
+
+  box.innerHTML = "";
+  STOCKS.forEach(s => {
+    const row = document.createElement("div");
+    row.className = "row"; row.id = "row_" + s.key;
+    const rt = returns[s.key];
+    row.innerHTML =
+      '<div class="nm">' + s.name + '<small>' + s.sector + '</small></div>' +
+      '<div class="rt" id="rt_' + s.key + '">' + (rt === undefined ? "-" :
+        '<span class="' + (rt >= 0 ? "up" : "down") + '">' + (rt >= 0 ? "+" : "") + rt + '%</span>') + '</div>' +
+      '<input type="number" id="in_' + s.key + '" min="0" step="0.01" value="' +
+        (keep[s.key] !== undefined ? keep[s.key] : 0) + '">';
+    box.appendChild(row);
+    row.querySelector("input").addEventListener("input", validate);
+  });
+  document.getElementById("capLabel").textContent = cap().toFixed(2);
+  validate();
+}
+
+function validate() {
+  let total = 0, over = false;
+  STOCKS.forEach(s => {
+    const v = Number(document.getElementById("in_" + s.key).value) || 0;
+    total += v;
+    const isOver = v - cap() > 0.01;
+    document.getElementById("row_" + s.key).classList.toggle("over", isOver);
+    if (isOver) over = true;
+  });
+  const okTotal = Math.abs(total - currentMoney) < 0.01;
+  const bar = document.getElementById("sumBar");
+  bar.className = "sum " + (okTotal && !over ? "ok" : "ng");
+  document.getElementById("sumText").textContent =
+    total.toFixed(2) + " / " + currentMoney.toFixed(2) + " 万円" +
+    (over ? "(50%超あり)" : okTotal ? " ✓" : "");
+  document.getElementById("submitBtn").disabled = submitted || !okTotal || over;
+}
+
+function submitInvestments() {
+  const inv = {};
+  STOCKS.forEach(s => inv[s.key] = Number(document.getElementById("in_" + s.key).value) || 0);
+  socket.emit("submitInvestment", inv);
+}
+
+socket.on("investmentAccepted", () => {
+  submitted = true;
+  document.getElementById("errMsg").style.display = "none";
+  document.getElementById("submitBtn").disabled = true;
+  document.getElementById("submitBtn").textContent = "投資を確定しました ✓";
+  STOCKS.forEach(s => document.getElementById("in_" + s.key).readOnly = true);
+});
+
+socket.on("investmentRejected", (d) => {
+  const m = document.getElementById("errMsg");
+  m.textContent = d.message; m.style.display = "block";
+});
+
+socket.on("gameState", (st) => {
+  returns = st.returns;
+  document.getElementById("roundDisplay").textContent =
+    "ラウンド " + st.round + " / " + st.maxRounds +
+    "(1ラウンド = " + st.yearsPerRound + "年)  カード " + st.roundCards.length + "/" + st.cardsPerRound + "枚";
+
+  STOCKS.forEach(s => {
+    const el = document.getElementById("rt_" + s.key);
+    if (el) {
+      const r = returns[s.key];
+      el.innerHTML = '<span class="' + (r >= 0 ? "up" : "down") + '">' + (r >= 0 ? "+" : "") + r + '%</span>';
+    }
+  });
+
+  const list = document.getElementById("cardList");
+  list.innerHTML = "";
+  if (st.roundCards.length === 0) {
+    list.innerHTML = '<li style="color:#55606c">まだカードは引かれていません</li>';
+  } else {
+    st.roundCards.forEach(c => {
+      const parts = STOCKS.filter(s => c.effect[s.key])
+        .map(s => '<span class="' + (c.effect[s.key] > 0 ? "up" : "down") + '">' + s.name +
+                  (c.effect[s.key] > 0 ? " +" : " ") + c.effect[s.key] + '%</span>');
+      const li = document.createElement("li");
+      li.innerHTML = '<div class="card-name">🎴 ' + c.name + '</div>' +
+                     '<div style="color:#55606c;font-size:.78rem">' + c.details + '</div>' +
+                     '<div class="card-eff">' + (parts.join("") || "影響なし") + '</div>';
+      list.appendChild(li);
+    });
+  }
+});
+
+socket.on("playerList", (players) => {
+  const list = document.getElementById("playersList");
+  list.innerHTML = "";
+  [...players].sort((a, b) => b.money - a.money).forEach(p => {
+    const li = document.createElement("li");
+    li.textContent = p.name + "：" + p.money.toFixed(2) + "万円 " + (p.hasInvested ? "✅" : "⏳");
+    list.appendChild(li);
+    if (p.name === myName && p.money !== currentMoney) {
+      currentMoney = p.money;
+      document.getElementById("moneyDisplay").textContent = p.money.toFixed(2) + " 万円";
+      submitted = false;
+      document.getElementById("submitBtn").textContent = "投資を確定する";
+      STOCKS.forEach(s => {
+        const el = document.getElementById("in_" + s.key);
+        if (el) { el.readOnly = false; el.value = 0; }
+      });
+      renderInputs();
+    }
+  });
+});
+
+socket.on("gameFinished", (result) => {
+  const top = [...result].sort((a, b) => b.money - a.money);
+  alert("ゲーム終了!\n1位: " + top[0].name + " " + top[0].money.toFixed(2) + "万円");
+});
+</script>
+</body>
+</html>

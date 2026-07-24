@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>投資ゲーム - GM画面</title>
+<style>
+  :root { --ink:#1a2332; --sub:#55606c; --line:#dde3ea; --accent:#d97706; --up:#128a5b; --down:#c0392b; }
+  * { box-sizing:border-box; }
+  body { font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+         margin:0; padding:20px; color:var(--ink); background:#fbfcfd; }
+  h1 { font-size:1.3rem; margin:0 0 4px; }
+  h2 { font-size:1rem; margin:24px 0 10px; padding-bottom:5px; border-bottom:2px solid var(--ink); }
+  .wrap { max-width:1000px; margin:0 auto; }
+  .status { display:flex; gap:20px; flex-wrap:wrap; align-items:baseline;
+            background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 18px; }
+  .status .big { font-size:1.6rem; font-weight:700; }
+  .status .lbl { color:var(--sub); font-size:.8rem; }
+  button { font-size:15px; font-family:inherit; border:0; border-radius:8px;
+           padding:12px 22px; cursor:pointer; background:var(--ink); color:#fff; margin-right:8px; }
+  button.primary { background:var(--accent); font-size:17px; font-weight:700; }
+  button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  button:disabled { background:#b9c2cc; cursor:not-allowed; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+  @media (max-width:760px){ .cols { grid-template-columns:1fr; } }
+  table { width:100%; border-collapse:collapse; background:#fff; }
+  th,td { border:1px solid var(--line); padding:7px 10px; font-size:.88rem; text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  th { background:#eef1f4; }
+  ul { list-style:none; padding:0; margin:0; }
+  li { background:#fff; border:1px solid var(--line); border-radius:8px;
+       padding:9px 12px; margin-bottom:7px; font-size:.88rem; }
+  .up { color:var(--up); } .down { color:var(--down); }
+  .card-name { font-weight:700; }
+  .slots { color:var(--sub); font-size:.85rem; margin-bottom:8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎲 ゲームマスター画面</h1>
+  <p style="color:var(--sub);font-size:.85rem;margin:0 0 14px">
+    参加者URL: <b id="playerUrl"></b>
+  </p>
+
+  <div class="status">
+    <div><div class="lbl">ラウンド</div><div class="big" id="roundNum">1 / 5</div></div>
+    <div><div class="lbl">今ラウンドのカード</div><div class="big" id="cardCount">0 / 3</div></div>
+    <div><div class="lbl">山札の残り</div><div class="big" id="deckLeft">46</div></div>
+    <div><div class="lbl">参加者</div><div class="big" id="pCount">0</div></div>
+  </div>
+
+  <h2>ゲーム進行</h2>
+  <button class="primary" id="drawBtn" onclick="drawCard()">🎴 カードを引く</button>
+  <button id="finBtn" onclick="finalizeRound()">ラウンドを確定する</button>
+  <button class="ghost" onclick="resetGame()">最初からやり直す</button>
+  <p class="slots" id="hint"></p>
+
+  <div class="cols">
+    <div>
+      <h2>このラウンドの出来事</h2>
+      <ul id="cardList"><li style="color:var(--sub)">まだカードは引かれていません</li></ul>
+
+      <h2>今ラウンドの利回り</h2>
+      <table>
+        <thead><tr><th>銘柄</th><th>基本</th><th>カード</th><th>合計</th></tr></thead>
+        <tbody id="returnsBody"></tbody>
+      </table>
+    </div>
+
+    <div>
+      <h2>参加者の状況</h2>
+      <ul id="playersList"><li style="color:var(--sub)">参加を待っています…</li></ul>
+
+      <h2>資産グラフ</h2>
+      <canvas id="moneyChart" height="180"></canvas>
+
+      <h2>ラウンド履歴</h2>
+      <ul id="historyList"><li style="color:var(--sub)">まだありません</li></ul>
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="/gameConfig.js"></script>
+<script>
+const socket = io();
+const CFG = window.GAME_CONFIG;
+const STOCKS = CFG.STOCKS;
+socket.emit("joinAsGM");
+
+document.getElementById("playerUrl").textContent = location.origin + "/player";
+
+let chart;
+(function initChart(){
+  const ctx = document.getElementById("moneyChart").getContext("2d");
+  chart = new Chart(ctx, {
+    type: "bar",
+    data: { labels: [], datasets: [{ label: "資産(万円)", data: [], backgroundColor: "#d97706" }] },
+    options: { animation:false, responsive:true, plugins:{legend:{display:false}},
+               scales:{ y:{ beginAtZero:true } } }
+  });
+})();
+
+function drawCard() { socket.emit("drawCard"); }
+function finalizeRound() {
+  if (confirm("ラウンドを確定します。全員の資産が計算され、カードの効果はリセットされます。")) {
+    socket.emit("finalizeRound");
+  }
+}
+function resetGame() {
+  if (confirm("本当に最初からやり直しますか?(全員の資産が100万円に戻ります)")) {
+    socket.emit("resetGame");
+  }
+}
+
+socket.on("gameState", (st) => {
+  document.getElementById("roundNum").textContent = st.round + " / " + st.maxRounds;
+  document.getElementById("cardCount").textContent = st.roundCards.length + " / " + st.cardsPerRound;
+  document.getElementById("deckLeft").textContent = st.deckLeft;
+
+  const full = st.roundCards.length >= st.cardsPerRound;
+  document.getElementById("drawBtn").disabled = full || st.deckLeft === 0;
+  document.getElementById("hint").textContent = full
+    ? "3枚そろいました。参加者の投資がそろったら「ラウンドを確定する」を押してください。"
+    : "カードを " + (st.cardsPerRound - st.roundCards.length) + " 枚引いてください。";
+
+  // カード一覧
+  const cl = document.getElementById("cardList");
+  cl.innerHTML = "";
+  if (!st.roundCards.length) {
+    cl.innerHTML = '<li style="color:var(--sub)">まだカードは引かれていません</li>';
+  } else {
+    st.roundCards.forEach(c => {
+      const parts = STOCKS.filter(s => c.effect[s.key]).map(s =>
+        '<span class="' + (c.effect[s.key] > 0 ? "up" : "down") + '">' + s.name +
+        (c.effect[s.key] > 0 ? " +" : " ") + c.effect[s.key] + "%</span>");
+      const li = document.createElement("li");
+      li.innerHTML = '<div class="card-name">🎴 ' + c.name + '</div>' +
+        '<div style="color:var(--sub);font-size:.8rem">' + c.details + '</div>' +
+        '<div>' + (parts.join(" / ") || "影響なし") + '</div>';
+      cl.appendChild(li);
+    });
+  }
+
+  // 利回り表
+  const tb = document.getElementById("returnsBody");
+  tb.innerHTML = "";
+  STOCKS.forEach(s => {
+    const total = st.returns[s.key];
+    const delta = Number((total - s.base).toFixed(2));
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<td>" + s.name + "</td><td>" + s.base.toFixed(1) + "%</td>" +
+      '<td class="' + (delta > 0 ? "up" : delta < 0 ? "down" : "") + '">' +
+      (delta > 0 ? "+" : "") + delta + "%</td>" +
+      '<td><b class="' + (total >= 0 ? "up" : "down") + '">' +
+      (total >= 0 ? "+" : "") + total + "%</b></td>";
+    tb.appendChild(tr);
+  });
+
+  // 履歴
+  const hl = document.getElementById("historyList");
+  hl.innerHTML = "";
+  if (!st.history.length) hl.innerHTML = '<li style="color:var(--sub)">まだありません</li>';
+  st.history.forEach(h => {
+    const li = document.createElement("li");
+    li.innerHTML = "<b>R" + h.round + "</b> " + h.cards.join(" / ");
+    hl.appendChild(li);
+  });
+});
+
+socket.on("playerList", (players) => {
+  document.getElementById("pCount").textContent = players.length;
+  const list = document.getElementById("playersList");
+  list.innerHTML = "";
+  if (!players.length) list.innerHTML = '<li style="color:var(--sub)">参加を待っています…</li>';
+  const sorted = [...players].sort((a, b) => b.money - a.money);
+  sorted.forEach(p => {
+    const li = document.createElement("li");
+    li.textContent = (p.hasInvested ? "✅ 投資済み" : "⏳ 未投資") + "  " +
+                     p.name + "：" + p.money.toFixed(2) + "万円";
+    list.appendChild(li);
+  });
+  chart.data.labels = sorted.map(p => p.name);
+  chart.data.datasets[0].data = sorted.map(p => Number(p.money.toFixed(2)));
+  chart.update();
+});
+
+socket.on("gameFinished", (result) => {
+  const top = [...result].sort((a, b) => b.money - a.money);
+  alert("ゲーム終了!\n" + top.slice(0, 3).map((p, i) =>
+    (i + 1) + "位: " + p.name + " " + p.money.toFixed(2) + "万円").join("\n"));
+});
+</script>
+</body>
+</html>
