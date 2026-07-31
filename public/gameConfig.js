@@ -23,7 +23,7 @@
    * key      : 内部で使うID(変更するとカード効果の記述も直す必要あり)
    * name     : 画面表示名(★分析ツール側の銘柄名と必ず一致させること)
    * sector   : 業種
-   * base     : 基本利回り(%/ラウンド)
+   * base     : 基本利回り(%/年)
    * hint     : 参加者向けの一言説明
    */
   var STOCKS = [
@@ -74,7 +74,7 @@
       effect: { antei: 2 } },
     { name: "健康食品ブーム",         details: "健康志向が高まる",       count: 2,
       effect: { antei: 2, kirakira: 2 } },
-    { name: "おだやかな10年",         details: "大きな出来事はなかった", count: 4,
+    { name: "おだやかな3年",         details: "大きな出来事はなかった", count: 4,
       effect: {} }
   ];
 
@@ -85,7 +85,7 @@
     CARDS_PER_ROUND: 3,     // 1ラウンドに引く枚数
     START_MONEY: 100,       // 初期資産(万円)
     MAX_RATIO: 0.5,         // ★1銘柄への投資上限(資産に対する比率)
-    YEARS_PER_ROUND: 10     // 表示用: 1ラウンド=何年か(数値バランスには影響しない)
+    YEARS_PER_ROUND: 3     // ★1ラウンド=何年か(★複利の指数。バランスに直結する)
   };
 
   /* Node.js からも <script> からも読めるようにする */

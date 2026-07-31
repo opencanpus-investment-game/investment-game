@@ -45,12 +45,12 @@
   <div class="status">
     <div><div class="lbl">ラウンド</div><div class="big" id="roundNum">1 / 5</div></div>
     <div><div class="lbl">今ラウンドのカード</div><div class="big" id="cardCount">0 / 3</div></div>
-    <div><div class="lbl">山札の残り</div><div class="big" id="deckLeft">46</div></div>
     <div><div class="lbl">参加者</div><div class="big" id="pCount">0</div></div>
   </div>
 
   <h2>ゲーム進行</h2>
-  <button class="primary" id="drawBtn" onclick="drawCard()">🎴 カードを引く</button>
+  <div id="cardSelect" style="margin:14px 0"></div>
+  <button class="ghost" id="undoBtn" onclick="socket.emit('undoCard')">↩ 1枚取り消す</button>
   <button id="finBtn" onclick="finalizeRound()">ラウンドを確定する</button>
   <button class="ghost" onclick="resetGame()">最初からやり直す</button>
   <p class="slots" id="hint"></p>
@@ -102,7 +102,19 @@ let chart;
   });
 })();
 
-function drawCard() { socket.emit("drawCard"); }
+// カード選択ボタンを一覧から自動生成する
+(function buildCardButtons() {
+  const box = document.getElementById("cardSelect");
+  CFG.CARDS.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.textContent = c.name;
+    b.title = c.details;
+    b.className = "ghost";
+    b.style.cssText = "margin:0 6px 6px 0; padding:8px 12px; font-size:.85rem";
+    b.onclick = () => socket.emit("selectCard", i);
+    box.appendChild(b);
+  });
+})();
 function finalizeRound() {
   if (confirm("ラウンドを確定します。全員の資産が計算され、カードの効果はリセットされます。")) {
     socket.emit("finalizeRound");
@@ -117,10 +129,11 @@ function resetGame() {
 socket.on("gameState", (st) => {
   document.getElementById("roundNum").textContent = st.round + " / " + st.maxRounds;
   document.getElementById("cardCount").textContent = st.roundCards.length + " / " + st.cardsPerRound;
-  document.getElementById("deckLeft").textContent = st.deckLeft;
+  
 
   const full = st.roundCards.length >= st.cardsPerRound;
-  document.getElementById("drawBtn").disabled = full || st.deckLeft === 0;
+  document.querySelectorAll("#cardSelect button").forEach(b => b.disabled = full);
+  document.getElementById("undoBtn").disabled = st.roundCards.length === 0;
   document.getElementById("hint").textContent = full
     ? "3枚そろいました。参加者の投資がそろったら「ラウンドを確定する」を押してください。"
     : "カードを " + (st.cardsPerRound - st.roundCards.length) + " 枚引いてください。";

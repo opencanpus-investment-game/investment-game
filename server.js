@@ -5,7 +5,7 @@
  *  1. 銘柄を実在10銘柄 → 架空6銘柄に変更(分析ツールと同じ銘柄)
  *  2. 基本利回りをモンテカルロ検証済みの値に設定
  *  3. イベントカードを18種46枚のデッキ制に変更
- *     ・GMがボタンで1枚ずつ引く(引いたカードはデッキから減る)
+ *     ・GMが参加者の引いたカードを選んで反映する
  *     ・★カード効果は「そのラウンドだけ」有効。翌ラウンドには持ち越さない
  *       (旧版は効果が永久に累積していたため、設計したバランスが再現できなかった)
  *  4. 1銘柄への投資は資産の50%まで、というルールをサーバ側で検証
@@ -34,23 +34,11 @@ const KEYS = CONFIG.STOCKS.map((s) => s.key);
 
 /* ---------------- ゲーム状態 ---------------- */
 let players = [];
-let deck = [];          // 未使用カードの山札
 let roundCards = [];    // このラウンドで引いたカード
 let round = 1;
 let history = [];       // 各ラウンドの記録(振り返り用)
 
-/** 山札を作ってシャッフル(Fisher-Yates) */
-function buildDeck() {
-  const d = [];
-  CONFIG.CARDS.forEach((card, i) => {
-    for (let n = 0; n < card.count; n++) d.push(i);
-  });
-  for (let i = d.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [d[i], d[j]] = [d[j], d[i]];
-  }
-  return d;
-}
+
 
 /** 今ラウンドの利回り = 基本利回り + 今ラウンドに引いたカードの効果合計 */
 function currentReturns() {
@@ -73,7 +61,6 @@ function broadcastState() {
     yearsPerRound: CONFIG.YEARS_PER_ROUND,
     roundCards,
     returns: currentReturns(),
-    deckLeft: deck.length,
     cardsPerRound: CONFIG.CARDS_PER_ROUND,
     history
   });
@@ -81,7 +68,6 @@ function broadcastState() {
 }
 
 function resetGame() {
-  deck = buildDeck();
   roundCards = [];
   round = 1;
   history = [];
@@ -166,14 +152,18 @@ io.on("connection", (socket) => {
     io.emit("playerList", players);
   });
 
-  /* --- GM: カードを1枚引く --- */
-  socket.on("drawCard", () => {
+  /* --- GM: 参加者が引いたカードを選んで公開する --- */
+  socket.on("selectCard", (index) => {
     if (roundCards.length >= CONFIG.CARDS_PER_ROUND) return; // 1ラウンド3枚まで
-    if (deck.length === 0) return;
-    const idx = deck.pop();
-    const card = CONFIG.CARDS[idx];
+    const card = CONFIG.CARDS[index];
+    if (!card) return;
     roundCards.push({ name: card.name, details: card.details, effect: card.effect });
-    io.emit("cardDrawn", { name: card.name, details: card.details, effect: card.effect });
+    broadcastState();
+  });
+
+  /* --- GM: 選び間違えたカードを1枚取り消す --- */
+  socket.on("undoCard", () => {
+    roundCards.pop();
     broadcastState();
   });
 
@@ -185,7 +175,7 @@ io.on("connection", (socket) => {
       if (!player.investments) continue;
       let after = 0;
       for (const k of KEYS) {
-        after += (player.investments[k] || 0) * (1 + (returns[k] || 0) / 100);
+        after += (player.investments[k] || 0) * Math.pow(1 + (returns[k] || 0) / 100, CONFIG.YEARS_PER_ROUND);
       }
       player.money = Number(after.toFixed(2));
       player.investments = null;
