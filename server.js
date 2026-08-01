@@ -62,6 +62,21 @@ function isEventRound() {
   return round === CONFIG.EVENT_ROUND;
 }
 
+/** ラウンド結果をその参加者だけに送る(他人の結果は見せない) */
+function sendResult(socketId, rec, cardNames, eventName) {
+  io.to(socketId).emit("roundResult", {
+    round: rec.round,
+    years: CONFIG.YEARS_PER_ROUND,
+    invested: rec.invested,
+    before: rec.before,
+    after: rec.after,
+    diff: rec.diff,
+    rows: rec.rows,
+    cards: cardNames,
+    event: eventName
+  });
+}
+
 /** 全員に現在の状態を配信 */
 function broadcastState() {
   io.emit("gameState", {
@@ -195,25 +210,63 @@ io.on("connection", (socket) => {
   /* --- GM: ラウンド確定(資産を計算して次ラウンドへ) --- */
   socket.on("finalizeRound", () => {
     const returns = currentReturns();
+    const cardNames = roundCards.map((c) => c.name);
+    const eventName = activeEvent ? activeEvent.name : null;
+    const details = [];   // このラウンドの全員分の明細(GMの記録用)
 
     for (const player of players) {
-      if (!player.investments) continue;   // 未投資の人は資産そのまま
+      const before = player.money;
+
+      if (!player.investments) {
+        // 未投資の人は資産そのまま。明細にも「投資なし」として残す
+        const rec = {
+          name: player.name, round: round, invested: false,
+          before: before, after: before, diff: 0, rows: []
+        };
+        details.push(rec);
+        sendResult(player.id, rec, cardNames, eventName);
+        continue;
+      }
+
       let after = 0;
+      const rows = [];
       for (const k of KEYS) {
+        const amount = player.investments[k] || 0;
         // ★複利: (1 + 年利) を YEARS_PER_ROUND 乗する
-        after += (player.investments[k] || 0) *
-                 Math.pow(1 + (returns[k] || 0) / 100, CONFIG.YEARS_PER_ROUND);
+        const grown = amount * Math.pow(1 + (returns[k] || 0) / 100, CONFIG.YEARS_PER_ROUND);
+        after += grown;
+        if (amount > 0) {
+          rows.push({
+            key: k,
+            name: CONFIG.STOCKS.find((s) => s.key === k).name,
+            amount: Number(amount.toFixed(2)),
+            rate: returns[k],                          // そのラウンドの年利(%)
+            result: Number(grown.toFixed(2)),
+            diff: Number((grown - amount).toFixed(2))
+          });
+        }
       }
       player.money = Number(after.toFixed(2));
       player.investments = null;
       player.hasInvested = false;
+
+      const rec = {
+        name: player.name, round: round, invested: true,
+        before: Number(before.toFixed(2)),
+        after: player.money,
+        diff: Number((player.money - before).toFixed(2)),
+        rows: rows
+      };
+      details.push(rec);
+      sendResult(player.id, rec, cardNames, eventName);
     }
 
     history.push({
       round: round,
-      cards: roundCards.map((c) => c.name),
-      event: activeEvent ? activeEvent.name : null,
-      returns: returns
+      cards: cardNames,
+      event: eventName,
+      returns: returns,
+      details: details      // ★誰が何にいくら入れて、いくらになったか
     });
 
     // ★効果はここで破棄。次ラウンドは平常時の年利から始まる

@@ -47,6 +47,42 @@
   .up { color:var(--up); } .down { color:var(--down); }
   .msg { display:none; background:#fdecea; border:1px solid #f5b5ae; color:#8b2b20;
          border-radius:8px; padding:10px; font-size:.85rem; white-space:pre-wrap; margin:10px 0; }
+  /* ▼ ラウンド結果モーダル */
+  .overlay { display:none; position:fixed; inset:0; background:rgba(20,28,38,.55);
+             z-index:50; padding:16px; overflow-y:auto; }
+  .overlay.show { display:block; }
+  .modal { background:#fff; border-radius:12px; padding:16px 16px 18px;
+           max-width:420px; margin:20px auto; }
+  .modal h3 { margin:0 0 2px; font-size:1.05rem; }
+  .modal .sub { color:var(--sub); font-size:.75rem; margin-bottom:12px; }
+  .rrow { display:flex; justify-content:space-between; align-items:baseline;
+          padding:9px 0; border-top:1px solid var(--line); }
+  .rrow .nm2 { font-size:.9rem; }
+  .rrow .amt { font-size:.75rem; color:var(--sub); }
+  .rrow .rt2 { text-align:right; font-size:.78rem; }
+  .rrow .df  { text-align:right; font-size:.9rem; font-weight:700; }
+  .rtotal { display:flex; justify-content:space-between; align-items:baseline;
+            padding:11px 0 0; border-top:2px solid var(--ink); margin-top:2px; }
+  .rtotal .big2 { font-size:1.25rem; font-weight:700; }
+  .evbig { background:#fff4e6; border:2px solid var(--accent); border-radius:10px;
+           padding:12px; margin:14px 0 10px; text-align:center; }
+  .evbig .ttl { font-size:1.05rem; font-weight:700; color:#9a5b00; }
+  .evbig .dsc { font-size:.78rem; color:#8a6033; margin-top:3px; }
+  .cardsbox { background:#f4f6f8; border-radius:8px; padding:10px 12px; margin:12px 0; }
+  .cardsbox .lbl2 { font-size:.72rem; color:var(--sub); margin-bottom:4px; }
+  .cardsbox .li2 { font-size:.82rem; line-height:1.55; }
+  /* ▼ 投資画面の「前回の結果」 */
+  .lastbox { border:1px solid var(--line); border-radius:8px; padding:9px 11px; margin:10px 0 14px; }
+  .lastbox .hd { display:flex; justify-content:space-between; align-items:center; }
+  .lastbox .lb { font-size:.75rem; color:var(--sub); }
+  .lastbox .vv { font-size:.85rem; font-weight:700; }
+  .lastbox .dt { font-size:.75rem; color:var(--sub); margin-top:3px; }
+  .lastbox .more { font-size:.75rem; color:#1668c4; margin-top:5px; cursor:pointer; }
+  /* ▼ ラウンド切り替えタブ */
+  #rTabs { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 4px; }
+  .rtab { background:#fff; color:var(--ink); border:1px solid var(--line);
+          border-radius:6px; padding:5px 12px; font-size:.8rem; cursor:pointer; }
+  .rtab.on { background:var(--ink); color:#fff; border-color:var(--ink); font-weight:700; }
 </style>
 </head>
 <body>
@@ -68,6 +104,15 @@
     ⚠️ <b>1つの会社に投資できるのは、資産の半分(50%)まで</b>です。上限は <b id="capLabel">50.00</b> 万円。
   </div>
 
+  <div class="lastbox" id="lastBox" style="display:none">
+    <div class="hd">
+      <span class="lb">前回の結果</span>
+      <span class="vv" id="lastDiff"></span>
+    </div>
+    <div class="dt" id="lastDetail"></div>
+    <div class="more" onclick="openResult()">これまでの結果をふりかえる</div>
+  </div>
+
   <h2>資産を配分する</h2>
   <div id="inputs"></div>
   <div class="sum" id="sumBar"><span>合計</span><span id="sumText">0.00 / 100.00 万円</span></div>
@@ -79,6 +124,20 @@
 
   <h2>みんなの資産</h2>
   <ul id="playersList"></ul>
+</div>
+
+<!-- ▼ ラウンド結果モーダル -->
+<div class="overlay" id="resultOverlay">
+  <div class="modal">
+    <h3 id="rTitle">ラウンドの結果</h3>
+    <div id="rTabs"></div>
+    <div class="sub" id="rSub"></div>
+    <div id="rEvent"></div>
+    <div id="rRows"></div>
+    <div class="rtotal" id="rTotal"></div>
+    <div class="cardsbox" id="rCards"></div>
+    <button style="width:100%" onclick="closeResult()">次のラウンドへ</button>
+  </div>
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
@@ -189,6 +248,9 @@ socket.on("gameState", (st) => {
   document.getElementById("roundDisplay").textContent =
     "ラウンド " + st.round + " / " + st.maxRounds + "(1ラウンド = " + st.yearsPerRound + "年)";
 
+  // 保険: 次のラウンドでカードが公開されたら、開きっぱなしの結果画面を閉じる
+  if (st.roundCards.length > 0 && lastResult && st.round > lastResult.round) closeResult();
+
   // ★歴史イベントの予告と発動表示
   const en = document.getElementById("eventNotice");
   if (st.activeEvent) {
@@ -247,6 +309,95 @@ socket.on("playerList", (players) => {
     }
   });
 });
+
+/* ▼ ラウンド結果 --------------------------------------------------------- */
+let myResults = [];      // 自分の全ラウンド分の結果
+let lastResult = null;   // 最新のもの(保険の判定に使う)
+let viewRound = null;    // いま結果画面で見ているラウンド
+
+function fmt(n) { return (n >= 0 ? "+" : "") + n.toFixed(2); }
+function cls(n) { return n >= 0 ? "up" : "down"; }
+
+socket.on("roundResult", (r) => {
+  myResults = myResults.filter(x => x.round !== r.round);   // 同じラウンドは上書き
+  myResults.push(r);
+  myResults.sort((a, b) => a.round - b.round);
+  lastResult = r;
+  viewRound = r.round;
+  renderResult(r);
+  document.getElementById("resultOverlay").classList.add("show");
+
+  // 投資画面の「これまでの結果」を更新
+  document.getElementById("lastBox").style.display = "block";
+  const d = document.getElementById("lastDiff");
+  d.textContent = r.invested ? fmt(r.diff) + "万" : "投資なし";
+  d.className = "vv " + (r.invested ? cls(r.diff) : "");
+  document.getElementById("lastDetail").textContent = r.invested
+    ? r.rows.map(x => x.name.replace(/(食品|電機|商事|HD|旅行|自動車)$/, "") + " " + fmt(x.diff)).join(" ／ ")
+    : "このラウンドは投資していません";
+});
+
+/** 結果画面の上部に「R1 R2 R3…」の切り替えボタンを作る */
+function renderTabs() {
+  const t = document.getElementById("rTabs");
+  if (myResults.length <= 1) { t.innerHTML = ""; return; }
+  t.innerHTML = myResults.map(x =>
+    '<button class="rtab' + (x.round === viewRound ? " on" : "") + '" ' +
+    'onclick="showRound(' + x.round + ')">R' + x.round + "</button>").join("");
+}
+
+function showRound(n) {
+  const r = myResults.find(x => x.round === n);
+  if (r) { viewRound = n; renderResult(r); }
+}
+
+function renderResult(r) {
+  renderTabs();
+  document.getElementById("rTitle").textContent = "ラウンド " + r.round + " の結果";
+  document.getElementById("rSub").textContent = r.years + "年間の複利で計算しました";
+
+  // 歴史イベント(大きく表示)
+  const ev = document.getElementById("rEvent");
+  ev.innerHTML = r.event
+    ? '<div class="evbig"><div class="ttl">⚡ ' + r.event + '</div>' +
+      '<div class="dsc">歴史が動いたラウンドです</div></div>'
+    : "";
+
+  const box = document.getElementById("rRows");
+  const tot = document.getElementById("rTotal");
+  if (!r.invested) {
+    box.innerHTML = '<div style="padding:14px 0;font-size:.88rem;color:#55606c">' +
+      'このラウンドは投資していないため、資産は変わりませんでした。</div>';
+    tot.innerHTML = '<div style="font-size:.9rem;font-weight:700">合計</div>' +
+      '<div style="text-align:right"><div class="big2">' + r.after.toFixed(2) + '万円</div></div>';
+  } else {
+    box.innerHTML = r.rows.map(x =>
+      '<div class="rrow"><div style="flex:1">' +
+        '<div class="nm2">' + x.name + '</div>' +
+        '<div class="amt">' + x.amount.toFixed(2) + '万 → ' + x.result.toFixed(2) + '万</div>' +
+      '</div><div>' +
+        '<div class="rt2 ' + cls(x.rate) + '">年利 ' + fmt(x.rate).replace(".00","") + '%</div>' +
+        '<div class="df ' + cls(x.diff) + '">' + fmt(x.diff) + '万</div>' +
+      '</div></div>').join("");
+    tot.innerHTML = '<div style="font-size:.9rem;font-weight:700">合計</div>' +
+      '<div style="text-align:right">' +
+      '<div class="amt">' + r.before.toFixed(2) + '万 → ' + r.after.toFixed(2) + '万</div>' +
+      '<div class="big2 ' + cls(r.diff) + '">' + fmt(r.diff) + '万</div></div>';
+  }
+
+  document.getElementById("rCards").innerHTML =
+    '<div class="lbl2">このラウンドの出来事</div>' +
+    '<div class="li2">' + (r.cards.length ? r.cards.join("<br>") : "なし") + '</div>';
+}
+
+function openResult() {
+  if (!myResults.length) return;
+  const r = myResults.find(x => x.round === viewRound) || myResults[myResults.length - 1];
+  viewRound = r.round;
+  renderResult(r);
+  document.getElementById("resultOverlay").classList.add("show");
+}
+function closeResult() { document.getElementById("resultOverlay").classList.remove("show"); }
 
 socket.on("gameFinished", (result) => {
   const top = [...result].sort((a, b) => b.money - a.money);
