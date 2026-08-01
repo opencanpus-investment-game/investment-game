@@ -5,34 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>投資ゲーム - GM画面</title>
 <style>
-  :root { --ink:#1a2332; --sub:#55606c; --line:#dde3ea; --accent:#d97706; --up:#128a5b; --down:#c0392b; }
+  :root { --ink:#1a2332; --sub:#55606c; --line:#dde3ea; --accent:#d97706; --up:#128a5b; --down:#c0392b; --event:#7c3aed; }
   * { box-sizing:border-box; }
   body { font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
          margin:0; padding:20px; color:var(--ink); background:#fbfcfd; }
   h1 { font-size:1.3rem; margin:0 0 4px; }
-  h2 { font-size:1rem; margin:24px 0 10px; padding-bottom:5px; border-bottom:2px solid var(--ink); }
-  .wrap { max-width:1000px; margin:0 auto; }
-  .status { display:flex; gap:20px; flex-wrap:wrap; align-items:baseline;
+  h2 { font-size:1rem; margin:22px 0 10px; padding-bottom:5px; border-bottom:2px solid var(--ink); }
+  .wrap { max-width:1060px; margin:0 auto; }
+  .status { display:flex; gap:22px; flex-wrap:wrap; align-items:baseline;
             background:#fff; border:1px solid var(--line); border-radius:10px; padding:14px 18px; }
-  .status .big { font-size:1.6rem; font-weight:700; }
-  .status .lbl { color:var(--sub); font-size:.8rem; }
+  .status .big { font-size:1.5rem; font-weight:700; }
+  .status .lbl { color:var(--sub); font-size:.78rem; }
   button { font-size:15px; font-family:inherit; border:0; border-radius:8px;
-           padding:12px 22px; cursor:pointer; background:var(--ink); color:#fff; margin-right:8px; }
-  button.primary { background:var(--accent); font-size:17px; font-weight:700; }
+           padding:11px 20px; cursor:pointer; background:var(--ink); color:#fff; margin:0 6px 6px 0; }
   button.ghost { background:#fff; color:var(--ink); border:1px solid var(--line); }
-  button:disabled { background:#b9c2cc; cursor:not-allowed; }
-  .cols { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
-  @media (max-width:760px){ .cols { grid-template-columns:1fr; } }
+  button.primary { background:var(--accent); font-weight:700; }
+  button:disabled { background:#c8d0d8; color:#fff; cursor:not-allowed; border-color:#c8d0d8; }
+  .guide { background:#fff7ed; border:1px solid #fed7aa; border-radius:8px;
+           padding:11px 14px; font-size:.9rem; margin:14px 0; line-height:1.5; }
+  .guide b { color:var(--accent); }
+  .cols { display:grid; grid-template-columns:1.1fr 1fr; gap:24px; }
+  @media (max-width:820px){ .cols { grid-template-columns:1fr; } }
+  .cardgroup h3 { font-size:.78rem; color:var(--sub); margin:10px 0 5px; font-weight:600; }
+  .cardbtns { display:flex; flex-wrap:wrap; gap:6px; }
+  .cardbtns button { margin:0; padding:8px 12px; font-size:.83rem;
+                     background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .cardbtns button:hover:not(:disabled) { border-color:var(--accent); color:var(--accent); }
+  .cardbtns button:disabled { background:#eef1f4; color:#9aa7b4; }
+  /* 歴史イベント */
+  .eventbox { border:2px solid var(--event); border-radius:10px; padding:14px;
+              background:#f7f4ff; margin-bottom:14px; }
+  .eventbox h3 { margin:0 0 6px; font-size:.95rem; color:var(--event); }
+  .eventbox p { margin:0 0 10px; font-size:.83rem; color:var(--sub); }
+  .eventbox button { background:var(--event); font-size:.9rem; padding:10px 16px; }
+  .eventbox button.ghost { background:#fff; color:var(--event); border:1px solid var(--event); }
   table { width:100%; border-collapse:collapse; background:#fff; }
-  th,td { border:1px solid var(--line); padding:7px 10px; font-size:.88rem; text-align:right; }
+  th,td { border:1px solid var(--line); padding:7px 10px; font-size:.87rem; text-align:right; }
   th:first-child, td:first-child { text-align:left; }
   th { background:#eef1f4; }
   ul { list-style:none; padding:0; margin:0; }
   li { background:#fff; border:1px solid var(--line); border-radius:8px;
-       padding:9px 12px; margin-bottom:7px; font-size:.88rem; }
+       padding:9px 12px; margin-bottom:7px; font-size:.87rem; }
+  li.ev { border-color:var(--event); background:#f7f4ff; }
   .up { color:var(--up); } .down { color:var(--down); }
   .card-name { font-weight:700; }
-  .slots { color:var(--sub); font-size:.85rem; margin-bottom:8px; }
 </style>
 </head>
 <body>
@@ -44,27 +60,46 @@
 
   <div class="status">
     <div><div class="lbl">ラウンド</div><div class="big" id="roundNum">1 / 5</div></div>
-    <div><div class="lbl">今ラウンドのカード</div><div class="big" id="cardCount">0 / 3</div></div>
+    <div><div class="lbl">公開したカード</div><div class="big" id="cardCount">0 / 3</div></div>
     <div><div class="lbl">参加者</div><div class="big" id="pCount">0</div></div>
+    <div><div class="lbl">投資が済んだ人</div><div class="big" id="doneCount">0</div></div>
   </div>
 
-  <h2>ゲーム進行</h2>
-  <div id="cardSelect" style="margin:14px 0"></div>
-  <button class="ghost" id="undoBtn" onclick="socket.emit('undoCard')">↩ 1枚取り消す</button>
-  <button id="finBtn" onclick="finalizeRound()">ラウンドを確定する</button>
-  <button class="ghost" onclick="resetGame()">最初からやり直す</button>
-  <p class="slots" id="hint"></p>
+  <div class="guide" id="guide"></div>
+
+  <div>
+    <button class="primary" id="finBtn" onclick="finalizeRound()">ラウンドを確定する</button>
+    <button class="ghost" id="undoBtn" onclick="socket.emit('undoCard')">↩ カードを1枚取り消す</button>
+    <button class="ghost" onclick="resetGame()">最初からやり直す</button>
+  </div>
 
   <div class="cols">
     <div>
-      <h2>このラウンドの出来事</h2>
-      <ul id="cardList"><li style="color:var(--sub)">まだカードは引かれていません</li></ul>
+      <!-- ★歴史イベント(3R目だけ表示) -->
+      <div class="eventbox" id="eventBox" style="display:none">
+        <h3>⚡ 歴史イベント(3ラウンド目)</h3>
+        <p>参加者に「歴史が動きます」と宣言してから、起こす出来事を1つ選んでください。</p>
+        <div id="eventBtns"></div>
+        <div id="eventNow" style="margin-top:10px"></div>
+      </div>
 
-      <h2>今ラウンドの利回り</h2>
+      <h2>引いたカードを選ぶ</h2>
+      <p style="font-size:.84rem;color:var(--sub);margin:0 0 6px">
+        参加者が実際に引いた紙のカードと同じものをクリックしてください。
+      </p>
+      <div id="cardSelect"></div>
+
+      <h2>このラウンドの出来事</h2>
+      <ul id="cardList"></ul>
+
+      <h2>今ラウンドの年利</h2>
       <table>
-        <thead><tr><th>銘柄</th><th>基本</th><th>カード</th><th>合計</th></tr></thead>
+        <thead><tr><th>銘柄</th><th>平常時</th><th>出来事の影響</th><th>合計(年利)</th></tr></thead>
         <tbody id="returnsBody"></tbody>
       </table>
+      <p style="font-size:.78rem;color:var(--sub);margin:6px 0 0">
+        ※ この年利で <b id="yrLabel">3</b> 年ぶんの複利計算をします
+      </p>
     </div>
 
     <div>
@@ -88,8 +123,57 @@ const socket = io();
 const CFG = window.GAME_CONFIG;
 const STOCKS = CFG.STOCKS;
 socket.emit("joinAsGM");
-
 document.getElementById("playerUrl").textContent = location.origin + "/player";
+document.getElementById("yrLabel").textContent = CFG.YEARS_PER_ROUND;
+
+let playerCount = 0, doneCount = 0;
+
+/* 効果を「銘柄 +5%」の並びに整形する */
+function effectHtml(effect) {
+  const parts = STOCKS.filter(s => effect[s.key]).map(s =>
+    '<span class="' + (effect[s.key] > 0 ? "up" : "down") + '">' + s.name +
+    (effect[s.key] > 0 ? " +" : " ") + effect[s.key] + "%</span>");
+  return parts.join(" / ") || "影響なし";
+}
+
+/* カード選択ボタンを種類ごとに並べる */
+(function buildCardButtons() {
+  const box = document.getElementById("cardSelect");
+  ["macro", "sector", "company", "neutral"].forEach(type => {
+    const items = CFG.CARDS.map((c, i) => ({ c, i })).filter(x => x.c.type === type);
+    if (!items.length) return;
+    const g = document.createElement("div");
+    g.className = "cardgroup";
+    g.innerHTML = "<h3>" + CFG.TYPE_LABEL[type] + "</h3>";
+    const row = document.createElement("div");
+    row.className = "cardbtns";
+    items.forEach(({ c, i }) => {
+      const b = document.createElement("button");
+      b.textContent = c.name;
+      b.title = c.details;
+      b.onclick = () => socket.emit("selectCard", i);
+      row.appendChild(b);
+    });
+    g.appendChild(row);
+    box.appendChild(g);
+  });
+})();
+
+/* 歴史イベントのボタン */
+(function buildEventButtons() {
+  const box = document.getElementById("eventBtns");
+  CFG.EVENTS.forEach((e, i) => {
+    const b = document.createElement("button");
+    b.textContent = e.name;
+    b.title = e.details;
+    b.onclick = () => {
+      if (confirm("「" + e.name + "」を発動します。よろしいですか?")) {
+        socket.emit("selectEvent", i);
+      }
+    };
+    box.appendChild(b);
+  });
+})();
 
 let chart;
 (function initChart(){
@@ -102,21 +186,8 @@ let chart;
   });
 })();
 
-// カード選択ボタンを一覧から自動生成する
-(function buildCardButtons() {
-  const box = document.getElementById("cardSelect");
-  CFG.CARDS.forEach((c, i) => {
-    const b = document.createElement("button");
-    b.textContent = c.name;
-    b.title = c.details;
-    b.className = "ghost";
-    b.style.cssText = "margin:0 6px 6px 0; padding:8px 12px; font-size:.85rem";
-    b.onclick = () => socket.emit("selectCard", i);
-    box.appendChild(b);
-  });
-})();
 function finalizeRound() {
-  if (confirm("ラウンドを確定します。全員の資産が計算され、カードの効果はリセットされます。")) {
+  if (confirm("ラウンドを確定します。全員の資産が計算され、出来事の効果はリセットされます。")) {
     socket.emit("finalizeRound");
   }
 }
@@ -127,36 +198,65 @@ function resetGame() {
 }
 
 socket.on("gameState", (st) => {
+  const full = st.roundCards.length >= st.cardsPerRound;
+  const eventOk = !st.isEventRound || st.activeEvent;   // 3Rはイベント発動済みが条件
+
   document.getElementById("roundNum").textContent = st.round + " / " + st.maxRounds;
   document.getElementById("cardCount").textContent = st.roundCards.length + " / " + st.cardsPerRound;
-  
 
-  const full = st.roundCards.length >= st.cardsPerRound;
+  // ボタンの有効/無効
   document.querySelectorAll("#cardSelect button").forEach(b => b.disabled = full);
   document.getElementById("undoBtn").disabled = st.roundCards.length === 0;
-  document.getElementById("hint").textContent = full
-    ? "3枚そろいました。参加者の投資がそろったら「ラウンドを確定する」を押してください。"
-    : "カードを " + (st.cardsPerRound - st.roundCards.length) + " 枚引いてください。";
+  document.getElementById("finBtn").disabled = !full || !eventOk;
 
-  // カード一覧
-  const cl = document.getElementById("cardList");
-  cl.innerHTML = "";
-  if (!st.roundCards.length) {
-    cl.innerHTML = '<li style="color:var(--sub)">まだカードは引かれていません</li>';
-  } else {
-    st.roundCards.forEach(c => {
-      const parts = STOCKS.filter(s => c.effect[s.key]).map(s =>
-        '<span class="' + (c.effect[s.key] > 0 ? "up" : "down") + '">' + s.name +
-        (c.effect[s.key] > 0 ? " +" : " ") + c.effect[s.key] + "%</span>");
-      const li = document.createElement("li");
-      li.innerHTML = '<div class="card-name">🎴 ' + c.name + '</div>' +
-        '<div style="color:var(--sub);font-size:.8rem">' + c.details + '</div>' +
-        '<div>' + (parts.join(" / ") || "影響なし") + '</div>';
-      cl.appendChild(li);
-    });
+  // 歴史イベント欄(3Rだけ表示)
+  const eb = document.getElementById("eventBox");
+  eb.style.display = st.isEventRound ? "block" : "none";
+  if (st.isEventRound) {
+    const now = document.getElementById("eventNow");
+    document.querySelectorAll("#eventBtns button").forEach(b => b.disabled = !!st.activeEvent);
+    now.innerHTML = st.activeEvent
+      ? '<b>発動中: ' + st.activeEvent.name + '</b><br>' + effectHtml(st.activeEvent.effect) +
+        '<br><button class="ghost" style="margin-top:8px" onclick="socket.emit(\'undoEvent\')">↩ 取り消す</button>'
+      : '<span style="color:var(--sub);font-size:.85rem">まだ発動していません</span>';
   }
 
-  // 利回り表
+  // 進行ガイド
+  const g = document.getElementById("guide");
+  if (st.round > st.maxRounds || (st.round === st.maxRounds && false)) {
+    g.innerHTML = "🎉 全ラウンド終了です。";
+  } else if (st.isEventRound && !st.activeEvent) {
+    g.innerHTML = "⚡ <b>3ラウンド目です。</b>まず歴史イベントを1つ選んで発動させてください。";
+  } else if (!full) {
+    g.innerHTML = "🎴 参加者にカードを " + (st.cardsPerRound - st.roundCards.length) +
+                  " 枚引いてもらい、同じカードを下から選んでください。";
+  } else {
+    g.innerHTML = "✅ 出来事がそろいました。参加者の投資がそろったら <b>「ラウンドを確定する」</b> を押してください。";
+  }
+
+  // 出来事の一覧(歴史イベントを先頭に)
+  const cl = document.getElementById("cardList");
+  cl.innerHTML = "";
+  if (st.activeEvent) {
+    const li = document.createElement("li");
+    li.className = "ev";
+    li.innerHTML = '<div class="card-name">⚡ ' + st.activeEvent.name + '</div>' +
+      '<div style="color:var(--sub);font-size:.8rem">' + st.activeEvent.details + '</div>' +
+      '<div>' + effectHtml(st.activeEvent.effect) + '</div>';
+    cl.appendChild(li);
+  }
+  st.roundCards.forEach(c => {
+    const li = document.createElement("li");
+    li.innerHTML = '<div class="card-name">🎴 ' + c.name + '</div>' +
+      '<div style="color:var(--sub);font-size:.8rem">' + c.details + '</div>' +
+      '<div>' + effectHtml(c.effect) + '</div>';
+    cl.appendChild(li);
+  });
+  if (!cl.children.length) {
+    cl.innerHTML = '<li style="color:var(--sub)">まだ何も起きていません</li>';
+  }
+
+  // 年利の表
   const tb = document.getElementById("returnsBody");
   tb.innerHTML = "";
   STOCKS.forEach(s => {
@@ -173,17 +273,22 @@ socket.on("gameState", (st) => {
 
   // 履歴
   const hl = document.getElementById("historyList");
-  hl.innerHTML = "";
-  if (!st.history.length) hl.innerHTML = '<li style="color:var(--sub)">まだありません</li>';
+  hl.innerHTML = st.history.length ? "" : '<li style="color:var(--sub)">まだありません</li>';
   st.history.forEach(h => {
     const li = document.createElement("li");
-    li.innerHTML = "<b>R" + h.round + "</b> " + h.cards.join(" / ");
+    li.innerHTML = "<b>R" + h.round + "</b> " +
+      (h.event ? '<span style="color:var(--event)">⚡' + h.event + '</span> / ' : "") +
+      h.cards.join(" / ");
     hl.appendChild(li);
   });
 });
 
 socket.on("playerList", (players) => {
-  document.getElementById("pCount").textContent = players.length;
+  playerCount = players.length;
+  doneCount = players.filter(p => p.hasInvested).length;
+  document.getElementById("pCount").textContent = playerCount;
+  document.getElementById("doneCount").textContent = doneCount;
+
   const list = document.getElementById("playersList");
   list.innerHTML = "";
   if (!players.length) list.innerHTML = '<li style="color:var(--sub)">参加を待っています…</li>';
