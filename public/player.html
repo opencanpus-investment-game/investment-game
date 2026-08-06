@@ -115,7 +115,7 @@
 
   <h2>資産を配分する</h2>
   <div id="inputs"></div>
-  <div class="sum" id="sumBar"><span>合計</span><span id="sumText">0.00 / 100.00 万円</span></div>
+  <div class="sum" id="sumBar"><span id="sumLabel">あと配分できる金額</span><span id="sumText">100.00 万円</span></div>
   <div class="msg" id="errMsg"></div>
   <button id="submitBtn" onclick="submitInvestments()" disabled style="width:100%">投資を確定する</button>
 
@@ -215,11 +215,25 @@ function validate() {
     if (isOver) over = true;
   });
   const okTotal = Math.abs(total - currentMoney) < 0.01;
+  const rest = Number((currentMoney - total).toFixed(2));   // 残り(マイナスなら入れすぎ)
   const bar = document.getElementById("sumBar");
   bar.className = "sum " + (okTotal && !over ? "ok" : "ng");
-  document.getElementById("sumText").textContent =
-    total.toFixed(2) + " / " + currentMoney.toFixed(2) + " 万円" +
-    (over ? "(50%超あり)" : okTotal ? " ✓" : "");
+
+  const label = document.getElementById("sumLabel");
+  const val   = document.getElementById("sumText");
+  if (over) {
+    label.textContent = "50%をこえている会社があります";
+    val.textContent = "";
+  } else if (okTotal) {
+    label.textContent = "ぜんぶ配分できました";
+    val.textContent = "✓";
+  } else if (rest > 0) {
+    label.textContent = "あと配分できる金額";
+    val.textContent = rest.toFixed(2) + " 万円";
+  } else {
+    label.textContent = "資産をこえています";
+    val.textContent = (-rest).toFixed(2) + " 万円 多い";
+  }
   document.getElementById("submitBtn").disabled = submitted || !okTotal || over;
 }
 
