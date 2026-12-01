@@ -96,7 +96,7 @@
       effect: { antei: 2 } },
 
     /* --- 何も起きない --- */
-    { name: "おだやかな3年間",         details: "大きな出来事はなかった", type: "neutral", count: 5,
+    { name: "おだやかな3年",         details: "大きな出来事はなかった", type: "neutral", count: 5,
       effect: {} }
   ];
 
