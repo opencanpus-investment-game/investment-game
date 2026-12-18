@@ -92,7 +92,7 @@
       effect: { kirakira: -13 } },
     { name: "キラキラ商事がSNSで大ヒット",          details: "新商品が話題に",       type: "company", count: 3,
       effect: { kirakira: 8 } },
-    { name: "あんてい食品、値上げしても大人気",     details: "定番商品の強さ",       type: "company", count: 3,
+    { name: "あんてい食品、値上げしてもいいかんぃ",     details: "定番商品の強さ",       type: "company", count: 3,
       effect: { antei: 2 } },
 
     /* --- 何も起きない --- */
